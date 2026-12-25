@@ -187,7 +187,7 @@ lists before opening the service to others.
 ```bash
 .venv/Scripts/python -m pip install -e ".[api,vision,dev]"      # + opencv-python-headless, ruff
 .venv/Scripts/ruff check .                                       # lint (config in pyproject.toml)
-.venv/Scripts/python -m unittest discover -s tests               # 213 tests
+.venv/Scripts/python -m unittest discover -s tests               # 265 tests
 
 python -m shorts_studio fetch-models                             # YuNet + SFace (~37 MB, sha256-checked, not in git)
 python -m shorts_studio face-check examples/convenience-store/storyboard.json --images <folder>     --reference grandpa=<folder>/cut05.png --reference alba=<folder>/cut13.png
