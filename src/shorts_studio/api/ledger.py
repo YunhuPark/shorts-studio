@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -37,7 +38,14 @@ CREATE INDEX IF NOT EXISTS entries_owner_day ON entries (owner, day);
 
 
 def micro(usd: float) -> int:
-    return round(usd * MICRO)
+    if isinstance(usd, bool) or not isinstance(usd, (int, float)):
+        raise ValueError("USD amount must be numeric")
+    if usd < 0 or usd > (2**63 - 1) / MICRO or not math.isfinite(usd):
+        raise ValueError("USD amount outside supported range")
+    result = round(usd * MICRO)
+    if result > 2**63 - 1:
+        raise ValueError("USD amount exceeds SQLite integer range")
+    return result
 
 
 @dataclass
@@ -91,7 +99,7 @@ class CreditLedger:
                               "VALUES (?, ?, 'local', ?, ?, ?, 'legacy')",
                               (float(row["ts"]), str(row["day"]), str(row["project"]), int(row["shot"]),
                                micro(float(row["usd"]))))
-                except (ValueError, KeyError, TypeError):
+                except (ValueError, KeyError, TypeError, OverflowError):
                     continue
 
     @staticmethod
@@ -102,20 +110,25 @@ class CreditLedger:
                 monthly_cap_usd: float = 0.0, global_daily_cap_usd: float = 0.0) -> Reservation:
         """Atomically check the caps and record the reservation. monthly_cap_usd 0 = no monthly budget."""
         day, cost = self._today(), micro(usd)
+        daily_cap = micro(daily_cap_usd)
+        monthly_cap = micro(monthly_cap_usd)
+        global_daily_cap = micro(global_daily_cap_usd)
+        if usd > 0 and cost == 0:
+            raise ValueError("Positive cost rounds to zero micro-dollars")
         with self._tx() as c:
             today = c.execute("SELECT COALESCE(SUM(micro), 0) FROM entries WHERE owner=? AND day=?",
                               (owner, day)).fetchone()[0]
-            if today + cost > micro(daily_cap_usd):
+            if today + cost > daily_cap:
                 return Reservation(None, "daily", today / MICRO)
             if global_daily_cap_usd > 0:
                 global_today = c.execute("SELECT COALESCE(SUM(micro), 0) FROM entries WHERE day=?",
                                          (day,)).fetchone()[0]
-                if global_today + cost > micro(global_daily_cap_usd):
+                if global_today + cost > global_daily_cap:
                     return Reservation(None, "global daily", today / MICRO)
             if monthly_cap_usd > 0:
                 month = c.execute("SELECT COALESCE(SUM(micro), 0) FROM entries WHERE day LIKE ?",
                                   (day[:7] + "-%",)).fetchone()[0]
-                if month + cost > micro(monthly_cap_usd):
+                if month + cost > monthly_cap:
                     return Reservation(None, "monthly", today / MICRO)
             cur = c.execute("INSERT INTO entries (ts, day, owner, project, shot, micro, kind) "
                             "VALUES (?, ?, ?, ?, ?, ?, 'reserve')", (time.time(), day, owner, project, shot, cost))
