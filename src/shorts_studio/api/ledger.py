@@ -48,6 +48,13 @@ def micro(usd: float) -> int:
     return result
 
 
+def micro_signed(usd: float) -> int:
+    """Like micro(), but accepts negative amounts too (the legacy spend file records refunds as negative USD)."""
+    if isinstance(usd, bool) or not isinstance(usd, (int, float)):
+        raise ValueError("USD amount must be numeric")
+    return -micro(-usd) if usd < 0 else micro(usd)
+
+
 @dataclass
 class Reservation:
     id: int | None            # None when denied
@@ -98,7 +105,7 @@ class CreditLedger:
                     c.execute("INSERT INTO entries (ts, day, owner, project, shot, micro, kind) "
                               "VALUES (?, ?, 'local', ?, ?, ?, 'legacy')",
                               (float(row["ts"]), str(row["day"]), str(row["project"]), int(row["shot"]),
-                               micro(float(row["usd"]))))
+                               micro_signed(float(row["usd"]))))
                 except (ValueError, KeyError, TypeError, OverflowError):
                     continue
 
